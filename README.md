@@ -9,3 +9,6 @@ Gym and cardio training log. A plain web app with no build step and no server.
 
 ## Your data
 Workouts are stored only on the phone, never in this repository. Uninstalling the app or clearing Chrome's site data can delete them, so use Settings > Full backup now and then.
+
+## Credits
+Exercise drawings come from Workout Guide by Bryl Lim, based on Everkinetic, under CC BY-SA 4.0. See `img/CREDITS.md`.
