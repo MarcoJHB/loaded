@@ -270,7 +270,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&act())awa
 let inst=null;
 const bkDue=()=>{let b='';try{b=localStorage.getItem('loaded.bk')||''}catch{}return sess().length>=3&&(!b||b<add(ds(),-14))};
 let V={tab:'today',day:dow(ds()),ed:null,ei:0,si:null,chart:'',bm:'Weight (kg)',hist:'all',more:40},rest=null,hold=null,pick=null,sheetFn=null;
-const go=(tab,x={})=>{Object.assign(V,{tab,ed:null},x);draw();scrollTo(0,0)};
+const go=(tab,x={})=>{Object.assign(V,{tab,ed:null,back:null},x);draw();scrollTo(0,0)};
 let tt;const toast=(t,b,fn)=>{const e=$('toast');e.innerHTML=`<span class="x">${h(t)}</span>${b?`<button id="tb">${h(b)}</button>`:''}`;e.hidden=false;if(b)$('tb').onclick=()=>{e.hidden=true;fn()};clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,b?7000:3500)};
 const sheet=html=>{$('sh').innerHTML=html;if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0};
 const shut=()=>$('dlg').close();
@@ -291,15 +291,15 @@ function today(){
  const plates=W.days.map((ids,i)=>{const r=ids.map(rout).filter(Boolean),f=r[0],ok=r.length&&ids.every((_,j)=>D[i][j]);
   return`<button class="${f?f.kind:'rest'} ${i===td?'today':''} ${f&&!ok?'wait':''}" style="${f?'--c:'+col(f.color)+';background-color:'+col(f.color):''}" data-a="day" data-v="${i}" aria-pressed="${i===d}" aria-label="${DL[i]}, ${f?h(r.map(x=>x.name).join(' and ')):'rest'}${ok?', done':''}"><b>${DN[i]}</b>${f?`<span>${h(r.map(x=>x.name).join(' + '))}</span>`:''}${ok?'<i>✓</i>':''}</button>`}).join('');
  const streak=streakN(),nxt=miles().filter(x=>x.next).sort((a,b)=>b.pct-a.pct)[0];
- const acts=L.map((r,j)=>{const f=D[d][j];return f?`<button class="alt" data-a="view" data-v="${f.id}">See ${h(r.name)}</button>`:r.kind==='lift'?`<button data-a="start" data-v="${r.id}">Start ${h(r.name)}</button>`:`<button data-a="start" data-v="${r.id}">Start timer</button><button class="alt" data-a="logc" data-v="${r.id}">Log it by hand</button>`}).join('');
+ const acts=L.map((r,j)=>{const f=D[d][j];return f?`<button class="alt" data-a="view" data-v="${f.id}">See ${h(r.name)}</button>`:r.kind==='lift'?`<button data-a="start" data-v="${r.id}">Start ${L.length>1?h(r.name):'workout'}</button>`:`<button data-a="start" data-v="${r.id}">Start timer</button><button class="alt" data-a="logc" data-v="${r.id}">Log it by hand</button>`}).join('');
  const miss=W.days.slice(0,td).flatMap((ids,i)=>ids.map((id,j)=>!D[i][j]&&{i,r:rout(id)})).filter(x=>x&&x.r);
  return`<div class="hero"><div class="wrap"><div class="row top"><small class="x" id="net">${netT()}</small><button data-a="settings">Settings</button></div>
  <div id="bar">${plates}</div>
  <h1>${L.length?h(L.map(r=>r.name).join(' and ')):'Rest day'}</h1>
  <small>${DL[d]}${d===td?', today':''}${L.length?'. '+h(L.map(est).join(' + ')):'. Nothing planned.'}${L.length?W.times[d]?' at '+h(W.times[d]):', any time':''}</small>
- <div class="act">${a?`<button data-a="live">Back to ${h(a.name)}</button>`:acts}${!a&&L.length&&W.days[d].some((_,j)=>!D[d][j])?'<button class="alt" data-a="move">Move to another day</button>':''}${!a&&moved()?'<button class="alt" data-a="unmove">Back to my usual week</button>':''}</div></div></div>
+ <div class="act">${a?`<button data-a="live">Back to ${h(a.name)}</button>`:acts}${!a&&L.length&&W.days[d].some((_,j)=>!D[d][j])?'<button class="alt" data-a="move">Change day</button>':''}${!a&&moved()?'<button class="alt" data-a="unmove">Back to my usual week</button>':''}</div></div></div>
  <div class="wrap">
- ${L.filter(r=>r.kind==='lift').map(r=>`<div class="sec"><div class="list">${r.items.map(i=>{const e=exo(i.ex),l=last(i.ex);return`<div><div class="x"><b>${h(e.name)}</b><br><small>${i.sets} sets of ${e.t==='t'?mmss(i.sec||30):i.lo+' to '+i.hi}${l?'. Last: '+h(setT(e.t,l.sets[0])):''}</small></div></div>`}).join('')}</div></div>`).join('')}
+ ${L.map(r=>r.kind==='cardio'?`<div class="sec"><div class="row"><h2 class="x">${h(r.name)}</h2><button data-a="editT" data-v="${r.id}">Edit</button></div></div>`:`<div class="sec"><div class="row"><h2 class="x">${L.length>1?h(r.name):'Exercises'}</h2><button data-a="editT" data-v="${r.id}">Edit</button></div><div class="list">${r.items.map(i=>{const e=exo(i.ex),l=last(i.ex);return`<button data-a="editT" data-v="${r.id}"><span class="x"><b>${h(e.name)}</b><br><small>${i.sets} sets of ${e.t==='t'?mmss(i.sec||30):i.lo+' to '+i.hi}${l?'. Last: '+h(setT(e.t,l.sets[0])):''}</small></span></button>`}).join('')}</div></div>`).join('')}
  ${inst?'<div class="sec"><button class="go" data-a="install">Install on this phone</button></div>':''}${bkDue()?'<div class="sec"><div class="row"><span class="x s">Your log lives only on this phone. Save a backup every couple of weeks.</span><button data-a="json">Back up</button></div></div>':''}
  <div class="sec"><div class="row"><h2 class="x">This week</h2><small>${streak?streak+(streak>1?' weeks':' week')+' on target':''}</small></div>
  <div class="g3"><div class="stat"><span class="num">${n} / ${c.target}</span><small>sessions</small></div><div class="stat"><span class="num">${r1(wk.reduce((x,s)=>x+(s.km||0),0))}</span><small>km covered</small></div><div class="stat"><span class="num">${Math.round(wk.reduce((x,s)=>x+(s.dur||0),0)/60)}</span><small>minutes</small></div></div>
@@ -323,9 +323,9 @@ function editor(){
  :`<div>${r.items.map((i,n)=>{const e=exo(i.ex),q=(k,l,v)=>`<label>${l}<input id="i${n}${k}" inputmode="numeric" data-c="if" data-n="${n}" data-k="${k}" value="${h(v)}"></label>`;
   return`<div class="it ${i.ss||r.items[n-1]?.ss?'lnk':''}"><div class="row"><h3 class="x">${h(e.name)}</h3><button data-a="imv" data-n="${n}" data-v="-1" aria-label="Move up" ${n?'':'disabled'}>↑</button><button data-a="imv" data-n="${n}" data-v="1" aria-label="Move down" ${n<r.items.length-1?'':'disabled'}>↓</button><button data-a="irm" data-n="${n}" aria-label="Remove">×</button></div>
   <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">${q('sets','Sets',i.sets)}${e.t==='t'?q('sec','Seconds',i.sec||30):q('lo','Min reps',i.lo)+q('hi','Max reps',i.hi)}${q('rest','Rest (s)',i.rest)}</div>
-  ${n<r.items.length-1?`<label class="row"><input type="checkbox" id="ss${n}" data-c="iss" data-n="${n}" ${i.ss?'checked':''}><span style="font-size:14px;margin:0">Superset with the next one (no rest between)</span></label>`:''}</div>`}).join('')}</div><button class="go" data-a="iadd">Add exercise</button>`;
+  <div class="row">${n<r.items.length-1?`<label class="row x"><input type="checkbox" id="ss${n}" data-c="iss" data-n="${n}" ${i.ss?'checked':''}><span style="font-size:14px;margin:0">Superset with the next one</span></label>`:'<span class="x"></span>'}<button data-a="iswap" data-n="${n}">Swap</button></div></div>`}).join('')}</div><button class="go" data-a="iadd">Add exercise</button>`;
  return head(r.name)+`<div class="wrap"><div class="sec">${f('name',r.name,'Name')}<label>Plate colour<span class="row wr">${Object.keys(COL).map(c=>`<button data-a="rcol" data-v="${c}" aria-label="${c}" aria-pressed="${c===r.color}" style="width:44px;background:${COL[c]};border:${c===r.color?'4px solid var(--ink)':'1px solid var(--line)'}"></button>`).join('')}</span></label>${body}
- <div class="row wr"><button data-a="tab" data-v="plan">Done</button><button data-a="rdup">Duplicate</button><button class="txt bad" data-a="rdel">Delete workout</button></div><small>Changes save as you type.</small></div></div>`}
+ <div class="row wr"><button class="go" data-a="edone">Done</button><button data-a="rdup">Duplicate</button><button class="txt bad" data-a="rdel">Delete workout</button></div><small>Changes save as you type.</small></div></div>`}
 
 const el=a=>((a.pausedAt||Date.now())-a.start-(a.paused||0))/1000;
 const curS=(x,i)=>V.ei===i&&V.si!=null&&x.sets[V.si]?V.si:x.sets.findIndex(s=>!s.done);
@@ -431,10 +431,12 @@ function complete(fromHold){
    if(nx>=0){V.ei=nx;if(!a.edit){if(fromHold){const w=x.rest;setTimeout(()=>act()&&startRest(w),1300)}else startRest(x.rest)}}else{startRest(0);toast('All sets done. Hit Finish.')}}}
  save(a);draw();if(s.pr)toast('New best: '+setT(e.t,s));$('cur')?.scrollIntoView({block:'center'})}
 const rpeSel=(id,v)=>`<label>Overall effort<select id="${id}">${EFF.slice(1).map((t,i)=>`<option value="${i+1}" ${i+1===v?'selected':''}>${i+1}, ${t.toLowerCase()}</option>`).join('')}</select></label>`;
+const asPlan=a=>a.ex.map(x=>({ex:x.ex,sets:Math.max(1,x.sets.filter(s=>s.t!=='w').length),lo:x.lo||0,hi:x.hi||0,rest:x.rest,ss:!!x.ss,...(exo(x.ex).t==='t'?{sec:x.sec||30}:{})}));
+const differs=a=>{const p=!a.edit&&a.rid&&rout(a.rid),k=l=>JSON.stringify(l.map(i=>[i.ex,i.sets,i.rest,!!i.ss]));return!!(p&&p.items&&k(p.items)!==k(asPlan(a)))};
 function finish(){const a=act();if(a.kind==='cardio')return cForm({...a,dur:Math.round(el(a)),fromLive:true});
  const n=a.ex.reduce((k,x)=>k+x.sets.filter(s=>s.done).length,0),t=a.ex.reduce((k,x)=>k+x.sets.length,0);if(!n)return toast('Complete at least one set first.');
  const u=Math.round((a.edit?a.dur:el(a))/60);
- sheet(`<h2>${a.edit?'Save changes':'Finish workout'}</h2><p>${n} sets done, ${Math.round(vol(a)).toLocaleString('en-GB')} kg moved.${n<t?' '+(t-n)+' unfinished sets will be left out.':''}</p><div class="g2"><label>Minutes<input id="f-min" inputmode="numeric" value="${u}"></label>${rpeSel('f-rpe',a.rpe||7)}</div><label>Notes<textarea id="f-note" rows="2">${h(a.wnote)}</textarea></label><div class="g2"><button data-a="shut">Keep going</button><button class="go" data-a="fsave">Save workout</button></div>`)}
+ sheet(`<h2>${a.edit?'Save changes':'Finish workout'}</h2><p>${n} sets done, ${Math.round(vol(a)).toLocaleString('en-GB')} kg moved.${n<t?' '+(t-n)+' unfinished sets will be left out.':''}</p><div class="g2"><label>Minutes<input id="f-min" inputmode="numeric" value="${u}"></label>${rpeSel('f-rpe',a.rpe||7)}</div><label>Notes<textarea id="f-note" rows="2">${h(a.wnote)}</textarea></label>${differs(a)?'<label class="row"><input type="checkbox" id="f-plan"><span style="margin:0">Keep today\'s changes to exercises, sets and rest in my plan</span></label>':''}<div class="g2"><button data-a="shut">Keep going</button><button class="go" data-a="fsave">Save workout</button></div>`)}
 function cForm(s){const x=s.type||'run';sheetFn=null;CF=s;
  sheet(`<h2>${h(s.dur?s.name:'Log '+(s.name||'cardio'))}</h2><div class="g2"><label>Type<select id="c-type" data-c="ctype">${Object.entries(CT).map(([k,n])=>`<option value="${k}" ${k===x?'selected':''}>${n}</option>`).join('')}</select></label><label>Date<input type="date" id="c-date" value="${h(s.date||ds())}" max="${ds()}"></label></div>
  <div class="g2"><label id="c-kmw">Distance (km)<input id="c-km" data-c="cp" inputmode="decimal" value="${h(s.km||'')}"></label><label>Time (min or mm:ss)<input id="c-dur" data-c="cp" inputmode="text" value="${s.dur?mmss(s.dur):s.min||''}" placeholder="27:30"></label></div><small id="c-pace"></small>
@@ -470,6 +472,7 @@ const A={
  pause:()=>{upA(a=>{if(a.pausedAt){a.paused+=Date.now()-a.pausedAt;a.pausedAt=0}else a.pausedAt=Date.now()});draw()},
  fin:finish,drop:()=>{const a=act();ask(a.edit?'Cancel editing?':'Discard workout?',a.edit?'The saved workout stays as it was.':'Sets from this workout will be lost.',a.edit?'Stop editing':'Discard',()=>{put('app/active',{none:true});rest=hold=null;hush();awake(false);go('today')})},
  fsave:()=>{const a=cl(act()),min=nm($('f-min').value,1),s={kind:'lift',rid:a.rid,name:a.name,color:a.color,date:a.date||ds(new Date(a.start)),start:a.start,dur:Math.round(min*60),rpe:+$('f-rpe').value,wnote:$('f-note').value.trim(),ex:a.ex.map(x=>({...x,sets:x.sets.filter(q=>q.done).map(({u,...q})=>q)})).filter(x=>x.sets.length)};
+  if($('f-plan')?.checked)put('routines/'+a.rid,{...cl(rout(a.rid)),items:asPlan(a)});
   const bf=miles();put('sessions/'+a.id,s);put('app/active',{none:true});rest=hold=null;hush();awake(false);const pr=s.ex.flatMap(x=>x.sets.filter(q=>q.pr).map(q=>exo(x.ex).name+' '+setT(exo(x.ex).t,q)));V.tab=a.edit?'history':'today';draw();
   if(a.edit){shut();toast('Changes saved')}else party({...s,id:a.id},bf,pr)},
  foc:d=>{if(hold)return toast('Stop the hold first.');V.ei=V.ei===+d.n?-1:+d.n;V.si=null;draw()},sel:d=>{if(hold)return;V.ei=+d.n;V.si=+d.j;draw()},
@@ -498,7 +501,7 @@ const A={
  sed:d=>{const s=get('sessions/'+d.v);if(s.kind==='cardio')return cForm({...s,id:d.v});if(act())return toast('Finish the current workout first.');shut();save({...cl(s),id:d.v,edit:true});go('live',{ei:0,si:null})},
  again:d=>{const s=get('sessions/'+d.v);shut();begin({id:s.rid,name:s.name,color:s.color,kind:'lift',items:s.ex.map(x=>({ex:x.ex,sets:x.sets.filter(q=>q.t!=='w').length||1,lo:x.lo,hi:x.hi,sec:x.sec,rest:x.rest,ss:x.ss}))})},
  bsave:()=>{const v=nm($('bmv').value);if(!v)return toast('Enter a number first.');put('body/'+uid(),{k:V.bm,v,date:ds()});draw()},bdel:d=>{const o=get('body/'+d.v);del('body/'+d.v);draw();toast('Deleted','Undo',()=>{put('body/'+d.v,o);draw()})},
- edit:d=>go('plan',{ed:d.v}),undayp:d=>{upW(w=>w.days[d.i].splice(d.j,1));if(moved())del('app/moves');draw()},
+ edit:d=>go('plan',{ed:d.v}),editT:d=>go('plan',{ed:d.v,back:'today'}),edone:()=>go(V.back||'plan'),undayp:d=>{upW(w=>w.days[d.i].splice(d.j,1));if(moved())del('app/moves');draw()},
  dayadd:d=>sheet(`<h2>Add to ${DL[d.i]}</h2><div class="list">${all('routines').map(r=>`<button data-a="dayset" data-i="${d.i}" data-v="${r.id}"><span class="chip" style="background:${col(r.color)}"></span><b>${h(r.name)}</b></button>`).join('')}</div><button data-a="shut">Cancel</button>`),
  dayset:d=>{upW(w=>w.days[d.i].push(d.v));if(moved())del('app/moves');shut();draw()},
  newr:()=>sheet(`<h2>New workout</h2><div class="g2"><button data-a="mkr" data-v="lift">Gym</button><button data-a="mkr" data-v="cardio">Cardio</button></div><button data-a="shut">Cancel</button>`),
@@ -506,6 +509,7 @@ const A={
  rcol:d=>{upR(r=>r.color=d.v);draw()},rdup:()=>{const r=rout(V.ed),id='r'+uid();put('routines/'+id,{...cl(r),name:r.name+' copy'});go('plan',{ed:id});toast('Duplicated')},
  rdel:()=>{const id=V.ed,o=rout(id);del('routines/'+id);go('plan');toast('Deleted '+o.name,'Undo',()=>{put('routines/'+id,o);draw()})},
  imv:d=>{const n=+d.n,m=n+ +d.v;upR(r=>{[r.items[n],r.items[m]]=[r.items[m],r.items[n]]});draw()},irm:d=>{const o=cl(rout(V.ed)),id=V.ed;upR(r=>r.items.splice(d.n,1));draw();toast('Removed','Undo',()=>{put('routines/'+id,o);draw()})},
+ iswap:d=>picker(id=>{upR(r=>{const o=r.items[d.n],tm=exo(id).t==='t';r.items[d.n]=tm?{...T(id,o.sets,o.sec||45,o.rest),ss:o.ss}:{...I(id,o.sets,o.lo||8,o.hi||12,o.rest),ss:o.ss}});shut();draw()},'Swap for'),
  iadd:()=>picker(id=>{upR(r=>r.items.push(exo(id).t==='t'?T(id,3,45,45):I(id,3,8,12,cfg().rest)));shut();draw()}),
  test:()=>{wake();book(.1);buzz()},csv:()=>saveFile('workouts.csv',csv()),json:()=>{saveFile('workout-backup-'+ds()+'.json',JSON.stringify(ST.docs));try{localStorage.setItem('loaded.bk',ds())}catch{}draw()},
  notif:async()=>{const p=await Notification.requestPermission();toast(p==='granted'?'Rest alerts are on':'Your phone blocked notifications for this app');settings()},
@@ -536,6 +540,6 @@ navigator.storage?.persist?.().catch(()=>{});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();inst=e;if(V.tab==='today'&&!$('dlg').open)draw()});
 addEventListener('appinstalled',()=>{inst=null;draw()});
 document.addEventListener('click',()=>{if(!history.state?.app)history.pushState({app:1},'')});
-addEventListener('popstate',()=>{if($('dlg').open)shut();else if(V.ed)go('plan');else if(V.tab!=='today')go('today');else return;history.pushState({app:1},'')});
+addEventListener('popstate',()=>{if($('dlg').open)shut();else if(V.ed)go(V.back||'plan');else if(V.tab!=='today')go('today');else return;history.pushState({app:1},'')});
 }
 </script></body></html>
