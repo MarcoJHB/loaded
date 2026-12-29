@@ -10,36 +10,33 @@
 'use strict';
 
 /* ---------- 1. Binary format: quantise, delta-code the key poses, zigzag varints ---------- */
-const MUSCLES = ['Chest', 'Back', 'Shoulders', 'Arms', 'Core', 'Glutes', 'Legs', 'Calves'];
-// key: dur hold | pelvis xyz | lean curve head twist | hand xyz | elbow pole xyz | foot xyz pitch | knee pole xyz
-const KS = [100, 100, 200, 200, 200, 1, 1, 1, 1, 200, 200, 200, 10, 10, 10, 200, 200, 200, 1, 10, 10, 10];
-// equipment: kind anchor a.xyz b.xyz ra rb widthScale side colour mirror
+// key: dur hold | pelvis xyz | lean curve head twist | hand xyz | elbow pole xyz | foot xyz pitch | knee pole xyz | side bend | shrug
+const K1 = [100, 100, 200, 200, 200, 1, 1, 1, 1, 200, 200, 200, 50, 50, 50, 200, 200, 200, 1, 50, 50, 50, 1, 200];
+// one-sided moves add the other side: hand xyz | elbow pole xyz | foot xyz pitch | knee pole xyz
+const K2 = [...K1, 200, 200, 200, 50, 50, 50, 200, 200, 200, 1, 50, 50, 50];
+// equipment: kind anchor a.xyz b.xyz ra rb widthScale side colour mirror(0 left only, 1 both, -1 right only)
 const ES = [1, 1, 200, 200, 200, 200, 200, 200, 400, 400, 10, 1, 1, 1];
-const CS = [1, 1, 50, 100];
 
 function pack(d) {
   const o = [], put = v => { v = Math.round(v); let z = v < 0 ? -2 * v - 1 : 2 * v; while (z > 127) { o.push(z & 127 | 128); z = Math.floor(z / 128); } o.push(z); };
-  const str = s => { const b = new TextEncoder().encode(s); put(b.length); b.forEach(x => o.push(x)); };
-  str(d.name); str(d.kit);
-  put((d.gait ? 1 : 0) | (d.chestHands ? 2 : 0) | (d.climb ? 4 : 0));
-  put(d.muscles.reduce((m, n) => m | 1 << MUSCLES.indexOf(n), 0));
+  put((d.gait ? 1 : 0) | (d.chestHands ? 2 : 0) | (d.climb ? 4 : 0) | (d.own ? 8 : 0) | (d.tilt ? 16 : 0));
+  if (d.tilt) d.tilt.forEach((v, i) => put(v * (i ? 200 : 1)));
   put((d.scroll || 0) * 200);
-  d.cam.forEach((v, i) => put(v * CS[i]));
+  put(d.cam[0]); put(d.cam[1]);
   put(d.eq.length); d.eq.forEach(e => ES.forEach((s, i) => put((e[i] || 0) * s)));
-  put(d.keys.length); let prev = KS.map(() => 0);
-  d.keys.forEach(k => { const q = KS.map((s, i) => Math.round(k[i] * s)); q.forEach((v, i) => put(v - prev[i])); prev = q; });
+  const KS = d.own ? K2 : K1; put(d.keys.length); let prev = KS.map(() => 0);
+  d.keys.forEach(k => { const q = KS.map((s, i) => Math.round((k[i] || 0) * s)); q.forEach((v, i) => put(v - prev[i])); prev = q; });
   return new Uint8Array(o);
 }
 function unpack(b) {
   let p = 0;
   const get = () => { let z = 0, m = 1, c; do { c = b[p++]; z += (c & 127) * m; m *= 128; } while (c > 127); return z % 2 ? -(z + 1) / 2 : z / 2; };
-  const str = () => { const n = get(); p += n; return new TextDecoder().decode(b.subarray(p - n, p)); };
-  const d = { name: str(), kit: str() }, f = get(), m = get();
-  d.gait = !!(f & 1); d.chestHands = !!(f & 2); d.climb = !!(f & 4);
-  d.muscles = MUSCLES.filter((_, i) => m >> i & 1);
-  d.scroll = get() / 200; d.cam = CS.map(s => get() / s);
+  const d = {}, f = get();
+  d.gait = !!(f & 1); d.chestHands = !!(f & 2); d.climb = !!(f & 4); d.own = !!(f & 8);
+  if (f & 16) d.tilt = [get(), get() / 200, get() / 200];
+  d.scroll = get() / 200; d.cam = [get(), get()];
   d.eq = Array.from({ length: get() }, () => ES.map(s => get() / s));
-  let prev = KS.map(() => 0);
+  const KS = d.own ? K2 : K1; let prev = KS.map(() => 0);
   d.keys = Array.from({ length: get() }, () => (prev = prev.map(v => v + get())).map((v, i) => v / KS[i]));
   d.length = d.keys.reduce((s, k) => s + k[0] + k[1], 0);
   d.bytes = b.length;
@@ -83,16 +80,21 @@ function ik(a, c, l1, l2, pole) {
   const p = norm(add(pole, dir, -dot(pole, dir)));
   return [add(add(a, dir, x), p, h), c, p];
 }
+// lower and upper spine directions, shoulder axis and chest front, from lean, twist and side bend
+function spine(a1, a2, tw, sb) {
+  const X0 = [Math.cos(tw), 0, -Math.sin(tw)], d2 = norm(add([0, Math.cos(a2), Math.sin(a2)], X0, Math.tan(sb)));
+  const X = norm(add(X0, d2, -dot(X0, d2)));
+  return { d1: norm(add([0, Math.cos(a1), Math.sin(a1)], X0, Math.tan(sb) * .3)), d2, X, F: norm(cross(X, d2)) };
+}
 function solve(d, t) {
-  const k = sample(d, t), r = d.gait ? sample(d, t + d.length / 2) : k;
+  const k = sample(d, t), r = d.gait ? sample(d, t + d.length / 2) : d.own ? Object.fromEntries(Array.from({ length: 13 }, (_, i) => [i + 9, k[i + 24]])) : k;
   const pel = [k[2], k[3], k[4]], a1 = k[5] * rad, a2 = (k[5] + k[6]) * rad, tw = k[8] * rad;
-  const d1 = [0, Math.cos(a1), Math.sin(a1)], d2 = [0, Math.cos(a2), Math.sin(a2)];
-  const X = [Math.cos(tw), 0, -Math.sin(tw)], F = norm(cross(X, d2));
+  const { d1, d2, X, F } = spine(a1, a2, tw, (k[22] || 0) * rad);
   const mid = add(pel, d1, .22), neck = add(mid, d2, .28), ha = (k[5] + k[6] + k[7]) * rad;
   const hu = [0, Math.cos(ha), Math.sin(ha)], head = add(add(neck, d2, .055), hu, .122);
   const J = { pel, mid, neck, head, hu, hf: norm([Math.sin(tw) * .5, -Math.sin(ha), Math.cos(ha)]), X, F, d1, d2, side: [] };
   [[1, k], [-1, r]].forEach(([s, q]) => {
-    let sh = add(add(mid, d2, .225), X, s * .158), h = [s * q[9], q[10], q[11]]; const hip = add(pel, [s * .07, -.02, 0]);
+    let sh = add(add(mid, d2, .225 + (k[23] || 0)), X, s * .158), h = [s * q[9], q[10], q[11]]; const hip = add(pel, [s * .07, -.02, 0]);
     if (d.chestHands) h = add(add(add(mid, X, h[0]), d2, h[1]), F, h[2]);
     // the shoulder blade lifts as the arm goes overhead
     sh = add(sh, d2, .05 * Math.max(0, Math.min(1, dot(sub(h, sh), d2) / .5)));
@@ -100,6 +102,12 @@ function solve(d, t) {
     const [kn, an, lp] = ik(hip, [s * q[15], q[16], q[17]], THIGH, SHIN, [s * q[19], q[20], q[21]]);
     J.side.push({ s, sh, el, hand, hip, kn, an, ap, lp, fp: q[18] * rad });
   });
+  J.R = v => v;
+  if (d.tilt) { // lay the whole body on its side: roll about z, then move x and y
+    const c = Math.cos(d.tilt[0] * rad), q = Math.sin(d.tilt[0] * rad), R = v => [v[0] * c - v[1] * q, v[0] * q + v[1] * c, v[2]], P = v => add(R(v), [d.tilt[1], d.tilt[2], 0]);
+    ['pel', 'mid', 'neck', 'head'].forEach(n => J[n] = P(J[n])); ['hu', 'hf', 'X', 'F', 'd1', 'd2'].forEach(n => J[n] = R(J[n]));
+    J.side.forEach(o => { ['sh', 'el', 'hand', 'hip', 'kn', 'an'].forEach(n => o[n] = P(o[n])); o.ap = R(o.ap); o.lp = R(o.lp); }); J.R = R;
+  }
   J.hands = mix(J.side[0].hand, J.side[1].hand, .5);
   return J;
 }
@@ -113,7 +121,7 @@ const HAIR = hex('#5b3526'), SHIRT = hex('#f4f1ea'), PANTS = hex('#25272e'), SHO
 /* ---------- 5. Low-poly primitives for equipment: rod, cylinder, box ---------- */
 // vertex = offset.xyz, end(0|1). Facets get their normal in the shader, so none are stored.
 function shapes() {
-  const N = 6, M = 12, cap = [], cyl = [], box = [];
+  const N = 8, M = 12, cap = [], cyl = [], box = [];
   const quad = (o, a, b, c, d) => o.push(...a, ...b, ...c, ...a, ...c, ...d);
   const rows = [[-90, 0], [-40, 0], [0, 0], [0, 1], [40, 1], [90, 1]];
   const cv = ([e, t], j) => { const a = j / N * 2 * Math.PI, c = Math.cos(e * rad); return [c * Math.sin(a), Math.sin(e * rad), c * Math.cos(a), t]; };
@@ -231,8 +239,8 @@ function create(canvas) {
   }
 
   function body(J) {
-    const X = J.X, F2 = J.F, F1 = cross([1, 0, 0], J.d1), Fm = norm(add(F1, F2)), Xm = norm(add([1, 0, 0], X));
-    const lo = (y, ...a) => ring(add(J.pel, J.d1, y), [1, 0, 0], F1, ...a), hi = (y, ...a) => ring(add(J.mid, J.d2, y), X, F2, ...a);
+    const X = J.X, F2 = J.F, X1 = J.R([1, 0, 0]), F1 = norm(cross(X1, J.d1)), Fm = norm(add(F1, F2)), Xm = norm(add(X1, X));
+    const lo = (y, ...a) => ring(add(J.pel, J.d1, y), X1, F1, ...a), hi = (y, ...a) => ring(add(J.mid, J.d2, y), X, F2, ...a);
     // hips and shirt
     loft([lo(-.085, .075, .05, .065), lo(-.02, .146, .088, .108), lo(.06, .142, .09, .10), lo(.11, .13, .085, .085)], PANTS, 1, 1);
     loft([lo(.072, .150, .103, .108), lo(.10, .146, .102, .102), ring(J.mid, Xm, Fm, .143, .104, .092), hi(.075, .160, .116, .104), hi(.145, .172, .122, .112), hi(.222, .172, .086, .096), hi(.262, .118, .064, .078), hi(.288, .062, .050, .060)], SHIRT, 1, 1);
@@ -258,7 +266,7 @@ function create(canvas) {
         [[.30, .077, .083, .080], [.70, .064, .067, .064]], [[.16, .056, .058, .058], [.36, .057, .050, .068], [.66, .049, .046, .056], [.96, .046, .050, .050]]);
       loft([...B.top, ...B.up, B.joint(.058, .062, .056), ...B.low], PANTS, 1, 1);
       // shoe
-      const f = norm([q.s * .16, -Math.sin(q.fp), Math.cos(q.fp)]), sd = norm(cross([0, Math.cos(q.fp), Math.sin(q.fp)], f)), up = cross(f, sd), g = add(q.an, up, -.08);
+      const f = J.R(norm([q.s * .16, -Math.sin(q.fp), Math.cos(q.fp)])), sd = norm(cross(J.R([0, Math.cos(q.fp), Math.sin(q.fp)]), f)), up = cross(f, sd), g = add(q.an, up, -.08);
       const pt = (z, x, y) => add(add(add(g, f, z), sd, x), up, y), sec = ([z, w, h]) => [[-w, .016], [-w * .98, h * .62], [-w * .5, h], [w * .5, h], [w * .98, h * .62], [w, .016]].map(([x, y]) => pt(z, x, y));
       loft([[-.066, .030, .082], [-.045, .040, .110], [.028, .042, .108], [.075, .047, .072], [.130, .046, .058], [.168, .028, .036]].map(sec), SHOE, 1, 1);
       const sole = y => [[-.074, .026], [-.05, .043], [.03, .044], [.09, .051], [.14, .047], [.177, .026]].flatMap(([z, w]) => [[z, w]]).reduce((o, [z, w]) => [pt(z, -w, y), ...o, pt(z, w, y)], []);
@@ -266,14 +274,14 @@ function create(canvas) {
     });
   }
 
-  function barbell(c, sag) {
-    const kg = KG, y = v => [v * 1, 0, 0], at = (x, k = 1) => add(c, [x, sag * k, 0]);
-    prim(1, add(c, y(-.62)), add(c, y(.62)), .013, .013, 4, [0, 1, 0], 1, 1);
+  function barbell(c, sag, kg, short) {
+    const y = v => [v, 0, 0], at = (x, k = 1) => add(c, [x, sag * k, 0]), g = short ? .36 : .62, end = short ? .52 : 1.02;
+    prim(1, add(c, y(-g)), add(c, y(g)), .013, .013, 4, [0, 1, 0], 1, 1);
     [1, -1].forEach(s => {
-      prim(1, add(c, y(s * .62)), at(s * 1.02), .02, .02, 4, [0, 1, 0], 1, 1);
-      prim(1, add(c, y(s * .61)), add(c, y(s * .635)), .034, .034, 4, [0, 1, 0], 1, 1);
-      let left = Math.max(0, (kg - 20) / 2), x = .645;
-      [[20, .225, .042, 7], [10, .225, .026, 6], [5, .16, .024, 5], [2.5, .11, .02, 4]].forEach(([w, r, t, col]) => {
+      prim(1, add(c, y(s * g)), at(s * end), .02, .02, 4, [0, 1, 0], 1, 1);
+      prim(1, add(c, y(s * (g - .01))), add(c, y(s * (g + .015))), .034, .034, 4, [0, 1, 0], 1, 1);
+      let left = Math.max(0, (kg - (short ? 10 : 20)) / 2), x = g + .025;
+      [[20, .225, .042, 7], [10, short ? .14 : .225, .026, 6], [5, .12, .024, 5], [2.5, .09, .02, 4]].forEach(([w, r, t, col]) => {
         while (left >= w - 1e-6) {
           prim(1, at(s * x, .5), at(s * (x + t), .5), r, r, col, [0, 1, 0]);
           prim(1, at(s * (x - .004), .5), at(s * (x + t + .004), .5), r * .42, r * .42, 5, [0, 1, 0]);
@@ -283,33 +291,66 @@ function create(canvas) {
     });
   }
 
+  /* Anchors: 0 fixed, 1 between the hands, 2 each hand, 3 cable to both hands, 4 counterweight, 5 wall hold,
+     6 each ankle, 7 cable to each hand, 8 cable to each ankle, 9 hips, 10 top of the back, 11 each knee
+     Kinds: 0 rod, 1 cylinder, 2 box, 3 barbell, 4 kettlebell, 5 dumbbell, 6 skipping rope */
+  const refs = (J, anc, s) => { const q = J.side[s > 0 ? 0 : 1]; return anc === 1 ? J.hands : anc === 2 ? q.hand : anc === 6 ? q.an : anc === 9 ? J.pel : anc === 10 ? J.neck : anc === 11 ? q.kn : [0, 0, 0]; };
   function gear(J, t) {
     const d = S.ex, AX = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], ph = t / d.length;
     d.eq.forEach(e => {
       const [kind, anc, ax, ay, az, bx, by, bz, ra, rb, k, side, col, mir] = e, mat = col === 4 ? 1 : 0;
       if (kind === 3) { // bar whip: the ends lag behind the hands' acceleration
-        const h = .06, y = s => solve(d, t + s).hands[1], acc = (y(h) + y(-h) - 2 * J.hands[1]) / (h * h);
-        return barbell(J.hands, Math.max(-.05, Math.min(.05, -acc * .0035 * Math.min(1.6, KG / 60))) - KG * .00006);
+        const kg = k === 1 ? 60 : k * 10, h = .06, y = s => solve(d, t + s).hands[1], acc = (y(h) + y(-h) - 2 * J.hands[1]) / (h * h);
+        return barbell(add(refs(J, anc, 1), [ax, ay, az]), side ? 0 : Math.max(-.05, Math.min(.05, -acc * .0035 * Math.min(1.6, kg / 60))) - kg * .00006, kg, side);
       }
-      (mir ? [1, -1] : [1]).forEach(s => {
-        const a = [ax * s, ay, az], b = [bx * s, by, bz], hand = J.side[s > 0 ? 0 : 1].hand;
+      if (kind === 6) { // skipping rope: a loop from hand to hand, one turn per jump, under the feet at the top
+        const [p, q] = J.side.map(o => o.hand), w = -Math.PI / 2 - (ph % 1 - .5) * 2 * Math.PI, up = [0, Math.sin(w), Math.cos(w)], at = i => add(mix(p, q, .5 - .5 * Math.cos(i / 14 * Math.PI)), up, Math.sin(i / 14 * Math.PI) * .98);
+        for (let i = 0; i < 14; i++) prim(0, at(i), at(i + 1), .009, .009, 7); return;
+      }
+      (mir ? mir < 0 ? [-1] : [1, -1] : [1]).forEach(s => {
+        const q = J.side[s > 0 ? 0 : 1], a = [ax * s, ay, az], b = [bx * s, by, bz], hand = q.hand;
         const go = (A, B, z = 1) => prim(kind, A, B, ra * z, rb * z, col, AX[side], k, mat);
+        if (kind === 5) { // handle across the body (side 0) or in line with the forearm's swing (side 1)
+          const l = norm(sub(hand, q.el)); let x = side ? cross([1, 0, 0], l) : add([1, 0, 0], l, -l[0]);
+          if (len(x) < .3) x = [0, 0, 1]; x = norm(x); const c = add(hand, a);
+          prim(1, add(c, x, -.07), add(c, x, .07), .014, .014, 4, [0, 1, 0], 1, 1);
+          return [1, -1].forEach(z => prim(1, add(c, x, z * .06), add(c, x, z * .13), ra || .055, ra || .055, 5, l));
+        }
+        if (kind === 4) { // hangs from the grip, or rests behind the wrist when pressed up
+          const c0 = anc === 1 ? J.hands : hand, l = norm(sub(c0, anc === 1 ? mix(J.side[0].el, J.side[1].el, .5) : q.el)), c = l[1] > .3 ? add(c0, [s * (anc === 1 ? 0 : .05), side ? -.12 : .0, side ? 0 : -.11]) : add(c0, l, .13);
+          const m = mix(c0, c, .5); prim(0, c, add(c, [0, .01, 0]), .088, .082, 5); prim(0, add(m, [.045, 0, 0]), c, .013, .02, 5); prim(0, add(m, [-.045, 0, 0]), c, .013, .02, 5); prim(0, add(c0, [-.045, 0, 0]), add(c0, [.045, 0, 0]), .014, .014, 5);
+          prim(0, add(c0, [.045, 0, 0]), add(m, [.045, 0, 0]), .013, .013, 5); return prim(0, add(c0, [-.045, 0, 0]), add(m, [-.045, 0, 0]), .013, .013, 5);
+        }
         if (anc === 0) go(a, b);
-        else if (anc === 1) go(add(J.hands, a), add(J.hands, b));      // rides with both hands
-        else if (anc === 2) go(add(hand, a), add(hand, b));            // one per hand
-        else if (anc === 3) go(a, add(J.hands, b));                    // cable: fixed point to hands
-        else if (anc === 4) { const o = [0, -J.hands[1], 0]; go(add(a, o), add(b, o)); } // counterweight
-        else if (anc === 5) {                                          // wall hold, slides past and wraps
+        else if (anc === 3) go(a, add(J.hands, b));
+        else if (anc === 7) go(a, add(hand, b));
+        else if (anc === 8) go(a, add(q.an, b));
+        else if (anc === 4) { const o = [0, -J.hands[1], 0]; go(add(a, o), add(b, o)); }
+        else if (anc === 5) {
           const w = d.scroll, off = -(ph + (s < 0 ? .5 : 0)) % 1 * w;
           for (let i = -3; i < 5; i++) { const y = ay + off + i * w, z = Math.min(1, (y - .03) * 9, (2.42 - y) * 9); if (z > .05) go([a[0], y, a[2]], [b[0], y + by - ay, b[2]], z); }
         }
+        else { const o = refs(J, anc, s); go(add(o, a), add(o, b)); }
       });
     });
   }
 
+  // Frame the figure and whatever it holds, over the whole movement
+  function fit(d) {
+    const y = d.cam[0] * rad, p = d.cam[1] * rad, z = [Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p)], x = norm(cross([0, 1, 0], z)), u = cross(z, x);
+    const lo = [9, 9, 9], hi = [-9, -9, -9], see = (v, r) => [x, u, z].forEach((a, i) => { const q = dot(v, a); lo[i] = Math.min(lo[i], q - r); hi[i] = Math.max(hi[i], q + r); });
+    const bar = d.eq.some(e => e[0] === 3 && !e[11]), held = d.eq.some(e => e[0] > 2);
+    for (let i = 0; i < 12; i++) {
+      const J = solve(d, i / 12 * d.length); see(J.head, .14); see(J.pel, .14);
+      J.side.forEach(q => { see(q.hand, held ? .1 : .04); see(q.el, .05); see(q.kn, .07); see(q.an, .1); see(add(q.an, J.R([0, -Math.sin(q.fp) * .16, Math.cos(q.fp) * .16])), .03); });
+      if (bar) { const e = d.eq.find(e => e[0] === 3), c = add(refs(J, e[1], 1), [e[2], e[3], e[4]]); see(add(c, [.66, 0, 0]), .16); see(add(c, [-.66, 0, 0]), .16); }
+    }
+    const m = lo.map((v, i) => (v + hi[i]) / 2); d.fit = { T: add(add(mul(x, m[0]), u, m[1]), z, m[2]), w: (hi[0] - lo[0]) / 2, h: (hi[1] - lo[1]) / 2, z: (hi[2] - lo[2]) / 2 };
+  }
   function camera(asp) {
-    const [yaw, pitch, dist, ty] = S.ex.cam, y = (yaw + S.yaw) * rad, p = Math.max(-2, Math.min(75, pitch + S.pitch)) * rad;
-    const D = dist * .88 * Math.max(1, 0.8 / asp), T = [0, ty, 0], f = 1 / Math.tan(14 * rad), n = .5, r = 40;
+    if (!S.ex.fit) fit(S.ex);
+    const [yaw, pitch] = S.ex.cam, { T, w: fw, h: fh, z: fz } = S.ex.fit, y = (yaw + S.yaw) * rad, p = Math.max(-2, Math.min(75, pitch + S.pitch)) * rad;
+    const f = 1 / Math.tan(14 * rad), D = Math.max(fh * 1.1, fw * 1.08 / asp) * f + fz * .7, n = .5, r = 40;
     const E = add(T, [Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p)], D);
     const z = norm(sub(E, T)), x = norm(cross([0, 1, 0], z)), u = cross(z, x);
     const V = [x[0], u[0], z[0], 0, x[1], u[1], z[1], 0, x[2], u[2], z[2], 0, -dot(x, E), -dot(u, E), -dot(z, E), 1];
@@ -318,8 +359,8 @@ function create(canvas) {
     return { M, E };
   }
 
-  function sunMatrix(z0) {
-    const z = light, x = norm(cross([0, 1, 0], z)), u = cross(z, x), T = [0, 1, z0], r = 2.1, M = new Float32Array(16);
+  function sunMatrix(z0, x0) {
+    const z = light, x = norm(cross([0, 1, 0], z)), u = cross(z, x), T = [x0, 1, z0], r = 2.1, M = new Float32Array(16);
     [x, u, mul(z, -1)].forEach((a, i) => { const k = i < 2 ? 1 / r : 1 / 4; for (let c = 0; c < 3; c++) M[c * 4 + i] = a[c] * k; M[12 + i] = -dot(a, T) * k; }); M[15] = 1; return M;
   }
   const light = [0, 1, 0];
@@ -329,7 +370,7 @@ function create(canvas) {
     kinds.forEach(g => g.n = 0); mn = 0;
     const J = solve(d, t); body(J); gear(J, t);
     const la = (d.cam[0] + 46) * rad; light.splice(0, 3, ...norm([Math.sin(la) * .62, .82, Math.cos(la) * .62]));
-    const { M, E } = camera(w / h), T = [0, 0, J.pel[2] * .5], LM = sunMatrix(T[2]);
+    const { M, E } = camera(w / h), T = [S.ex.fit.T[0], 0, S.ex.fit.T[2]], LM = sunMatrix(T[2], T[0]);
     kinds.forEach(g => { gl.bindBuffer(gl.ARRAY_BUFFER, g.ib); gl.bufferSubData(gl.ARRAY_BUFFER, 0, g.data, 0, g.n * 16); });
     gl.bindBuffer(gl.ARRAY_BUFFER, mb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh, 0, mn);
     const scene = view => {
@@ -350,5 +391,5 @@ function create(canvas) {
   return { state: S, render, load(b) { S.ex = unpack(b); S.yaw = S.pitch = 0; return S.ex; } };
 }
 
-root.RepEngine = { create, pack, unpack, toText, fromText, solve, MUSCLES };
+root.RepEngine = { create, pack, unpack, toText, fromText, solve, spine };
 })(typeof window === 'undefined' ? globalThis : window);
