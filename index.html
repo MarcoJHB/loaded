@@ -73,6 +73,7 @@ nav button{flex:1;max-width:170px;background:none;border-radius:0;min-height:58p
 @keyframes fall{0%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0;transform:translateY(330px) rotate(420deg)}}
 .up{color:light-dark(#0b7a3e,#63dc97);font-weight:600}
 .pic{position:relative;flex:none;width:68px;height:68px;border-radius:12px;background:var(--hero);display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;color:#fff;overflow:hidden}.pic img{width:92%;height:92%;object-fit:contain;grid-area:1/1}.pic b{font:700 30px "Barlow Condensed",sans-serif}.pic.sm{width:52px;height:52px}.pic.lg{width:100%;height:220px}.pic.lg img{height:206px}.pic.lg b{font-size:90px}
+.pic.rep{background:#8697b3}.pic canvas{display:block;width:100%;height:100%}
 .mv img:nth-child(2),.mv img:nth-child(3){opacity:0}.mv img{animation:f1 2.8s infinite}.mv img:nth-child(2){animation-name:f2}.mv img:nth-child(3){animation-name:f3}
 @keyframes f1{0%,30%{opacity:1}31%,99%{opacity:0}100%{opacity:1}}@keyframes f2{0%,30%{opacity:0}31%,45%{opacity:1}46%,84%{opacity:0}85%,99%{opacity:1}100%{opacity:0}}@keyframes f3{0%,45%{opacity:0}46%,84%{opacity:1}85%,100%{opacity:0}}
 .er{display:flex;align-items:center;gap:10px;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 0;position:relative}.er.drag{z-index:3;box-shadow:0 6px 22px #0006;border-radius:12px;background:var(--panel)}.er.slide{transition:transform .15s}
@@ -89,6 +90,7 @@ svg text{font:14px Barlow,sans-serif;fill:var(--soft)}
 <nav id="nav"></nav>
 <div id="toast" role="status" hidden></div>
 <dialog id="dlg"><div id="sh"></div></dialog>
+<script src="rep/engine.js"></script><script src="rep/exercises.js"></script><script src="rep/player.js"></script>
 <script>
 {
 /* ---------- small helpers ---------- */
@@ -197,8 +199,8 @@ bird|Bird dog|Core|b
 csqz|Russian twist|Core|b
 revc|Reverse crunch|Core|b`.split('\n').map(l=>{const[id,name,m,t]=l.split('|');return{id,name,m,t}});
 const IMG={"bench":"bench-press","idb":"incline-dumbbell-press","dbp":"dumbbell-bench-press","ibb":"incline-bench-press","fly":"cable-fly","pec":"pec-deck","mcp":"machine-chest-press","push":"push-up","dip":"chest-dip","cgb":"close-grip-bench-press","pdn":"tricep-pushdown","ohe":"overhead-tricep-extension","skc":"skull-crusher","bdip":"bench-dip","pull":"pull-up","chin":"chin-up","lat":"lat-pulldown","row":"seated-row","bbr":"barbell-row","dbr":"one-arm-dumbbell-row","csr":"chest-supported-row","inv":"inverted-row","dl":"deadlift","tbd":"trap-bar-deadlift","hyp":"back-extension","hang":"dead-hang","ohp":"overhead-press","dsp":"seated-dumbbell-press","arn":"arnold-press","latr":"lateral-raise","frr":"front-raise","rdf":"rear-delt-fly","face":"face-pull","shrug":"dumbbell-shrug","curl":"bicep-curl","bcurl":"ez-bar-curl","ham":"hammer-curl","icurl":"incline-dumbbell-curl","prc":"preacher-curl","wrc":"wrist-curl","rwc":"wrist-extension","farm":"farmer-carry","sq":"squat","fsq":"front-squat","gob":"goblet-squat","hack":"hack-squat","lp":"leg-press","lex":"leg-extension","bss":"bulgarian-split-squat","lun":"walking-lunge","wall":"wall-sit","rdl":"dumbbell-romanian-deadlift","brdl":"romanian-deadlift","lcurl":"leg-curl","nord":"nordic-hamstring-curl","hip":"hip-thrust","glb":"glute-bridge","glh":"glute-bridge","abd":"hip-abduction-machine","calf":"standing-calf-raise","scalf":"seated-calf-raise","plank":"plank","splank":"side-plank","hollow":"hollow-body-hold","lsit":"l-sit-hold","hlr":"hanging-leg-raise","crunch":"cable-crunch","dead":"dead-bug","abw":"ab-wheel","bike":"bicycle-crunch","pallof":"pallof-press","kbs":"kettlebell-swing","burp":"burpee","mtn":"mountain-climber","bird":"bird-dog","csqz":"russian-twist","landp":"landmine-press","mrow":"machine-row","trow":"t-bar-row","kick":"tricep-kickback","upr":"upright-row","stp":"step-up","sld":"single-leg-romanian-deadlift","revc":"reverse-crunch","sup":"superman","dfly":"dumbbell-fly","psh":"pike-push-up","c-run":"running","c-climb":"pull-up","c-cycle":"cycling","c-walk":"walking","c-hike":"hiking","c-swim":"swimming","c-row":"rowing","c-elliptical":"elliptical","c-rope":"jump-rope","c-hiit":"burpee"};
-/* moving drawing: three frames, there and back */
-const pic=(id,mv,cls='')=>IMG[id]?`<span class="pic ${mv?'mv':''} ${cls}">${(mv?[1,2,3]:[2]).map(n=>`<img src="img/${IMG[id]}-${n}.webp" alt="" ${mv?'':'loading="lazy"'} draggable="false">`).join('')}</span>`:`<span class="pic ${cls}"><b>${h((exo(id).name||'?')[0])}</b></span>`;
+/* 3D animation if there is one (rep/exercises.js), else a moving drawing: three frames, there and back */
+const pic=(id,mv,cls='')=>window.Rep?.has(id)?Rep.html(id,mv,cls):IMG[id]?`<span class="pic ${mv?'mv':''} ${cls}">${(mv?[1,2,3]:[2]).map(n=>`<img src="img/${IMG[id]}-${n}.webp" alt="" ${mv?'':'loading="lazy"'} draggable="false">`).join('')}</span>`:`<span class="pic ${cls}"><b>${h((exo(id).name||'?')[0])}</b></span>`;
 const MUS=['Chest','Back','Shoulders','Triceps','Biceps','Forearms','Quads','Hamstrings','Glutes','Calves','Core','Full body'];
 const I=(ex,sets,lo,hi,rest,ss)=>({ex,sets,lo,hi,rest,ss:!!ss}),T=(ex,sets,sec,rest)=>({ex,sets,lo:0,hi:0,sec,rest,ss:false});
 const DEF={
